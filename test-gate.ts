@@ -1,30 +1,23 @@
-// Gate check for the Wi-Fi Password Punchline entry.
-// Verifies /output/entry.txt: UTF-8, 1-140 characters, one line, ASCII only.
-import { readFileSync } from "node:fs";
+import { execSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as crypto from "node:crypto";
 
-const path = "/output/entry.txt";
-const buf = readFileSync(path);
-const text = buf.toString("utf8");
+const EXPECTED = "e5499bef82ec354fcfede9c0b5933ccc486a56385fec9262ebe162508f6891f5";
+const dirs = ["/tmp/wifi-rw1", "/tmp/wifi-rw2"];
+const shas: string[] = [];
 
-// Round-trip check: valid UTF-8 (re-encoding must reproduce the bytes).
-const utf8Ok = Buffer.from(text, "utf8").equals(buf);
-const lenOk = text.length >= 1 && text.length <= 140;
-const oneLine = !text.includes("\n") && !text.includes("\r");
-const asciiOk = /^[\x00-\x7F]*$/.test(text);
-const nonBlank = text.trim().length > 0;
-
-const checks: Array<[string, boolean]> = [
-  ["UTF-8 valid", utf8Ok],
-  [`length 1-140 (got ${text.length})`, lenOk],
-  ["single line", oneLine],
-  ["ASCII only", asciiOk],
-  ["non-whitespace", nonBlank],
-];
-
-let green = true;
-for (const [name, ok] of checks) {
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}`);
-  if (!ok) green = false;
+for (const d of dirs) {
+  execSync(`MAKEFUN_OUTPUT_DIR=${d} npx tsx main.ts`, { stdio: "inherit" });
+  const buf = fs.readFileSync(`${d}/entry.txt`);
+  if (buf.length !== 82) throw new Error(`length ${buf.length} !== 82`);
+  const text = buf.toString("utf8");
+  if (text.includes("\n")) throw new Error("line break found in entry");
+  if (!/^[\x00-\x7F]*$/.test(text)) throw new Error("non-ASCII found in entry");
+  shas.push(crypto.createHash("sha256").update(buf).digest("hex"));
 }
-console.log(green ? "GATE GREEN" : "GATE RED");
-process.exit(green ? 0 : 1);
+
+if (shas[0] !== EXPECTED || shas[1] !== EXPECTED) {
+  throw new Error(`sha mismatch: ${shas.join(", ")}`);
+}
+if (shas[0] !== shas[1]) throw new Error("runs differ");
+console.log("GATE PASS");
